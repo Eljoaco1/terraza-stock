@@ -189,10 +189,35 @@
     $('tabla').replaceChildren(...filas);
     $('count-ok').textContent = ok; $('count-zero').textContent = cero;
     $('admin').hidden = !esDueno();
+        $('reset').hidden = !esEmpleado();
     if (esDueno()) renderZonasAdmin();
   }
   $('buscador').oninput = render;
-
+    // ---- Reiniciar todo el stock (solo empleados) ----
+  $('reset').onclick = async () => {
+    if (!esEmpleado()) return;
+    const up = {}, ts = firebase.database.ServerValue.TIMESTAMP;
+    const log = (p, z, v) => { up[P('movimientos/' + db.ref().push().key)] = { usuario: yo.email, producto: p, zona: z, delta: -v, ts, origen: 'panel' }; };
+    const sumaZonas = {};
+    for (const [z, items] of Object.entries(zdata)) {
+      for (const [p, v] of Object.entries(items || {})) {
+        if (!(v > 0)) continue;
+        up[P(`zonas/${z}/${p}`)] = 0;
+        sumaZonas[p] = r2((sumaZonas[p] || 0) + v);
+        log(p, z, v);
+      }
+    }
+    for (const [p, v] of Object.entries(stock)) {
+      if (!(v > 0)) continue;
+      up[P('stock/' + p)] = 0;
+      const resto = r2(v - (sumaZonas[p] || 0));
+      if (resto > 0) log(p, null, resto);
+    }
+    if (!Object.keys(up).length) return alert('Todo el stock ya está en 0.');
+    if (!confirm('¿Poner TODO el stock (general y todas las zonas) en 0? No se puede deshacer.')) return;
+    try { await db.ref().update(up); }
+    catch (x) { console.error(x); alert('No se pudo reiniciar: ' + x.message); }
+  };
   // ---- Herramientas del dueño ----
   function renderUsuarios(ms) {
     const yoUid = auth.currentUser.uid, orden = { pendiente: 0, dueno: 1, empleado: 2 };
